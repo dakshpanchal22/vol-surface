@@ -366,7 +366,7 @@ table.arb { width: 100%; border-collapse: collapse; font: 400 11.5px/1.2 var(--m
   .kpi-v { font-size: 18px; }
   .grid { padding: 10px; gap: 10px; }
   .pricer, .smile-panel, .arb-panel, .term-panel, .surface-panel { grid-column: span 12; }
-  .surface-panel .canvas-wrap { height: 372px; }
+  .surface-panel .canvas-wrap { height: 452px; }
   .panel-head { flex-wrap: nowrap; }
   .panel-head .unit { display: none; }
   .panel-tools { gap: 4px; }

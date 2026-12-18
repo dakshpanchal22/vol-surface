@@ -81,7 +81,7 @@ const surface = {
   // Camera: rotate the box, then fit the projected bounding box into the
   // canvas with room for the axis labels. Fitting the box (rather than a fixed
   // scale) keeps the surface the same size at 390 and at 1440.
-  makeProjector(view, w, h) {
+  makeProjector(view, w, h, ext) {
     const raw = (X, Y, Z) => {
       const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
       const x1 = X * cy - Y * sy;
@@ -94,9 +94,9 @@ const surface = {
       return { x: x1 * k, y: -z2 * k, d: depth };
     };
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const X of [-1, 1]) {
-      for (const Y of [-0.65, 0.65]) {
-        for (const Z of [-0.55, 0.55]) {
+    for (const X of [-ext.x, ext.x]) {
+      for (const Y of [-ext.y, ext.y]) {
+        for (const Z of [-ext.z, ext.z]) {
           const p = raw(X, Y, Z);
           if (p.x < minX) minX = p.x;
           if (p.x > maxX) maxX = p.x;
@@ -106,7 +106,7 @@ const surface = {
       }
     }
     const narrow = w < 520;
-    const padL = narrow ? 30 : 46, padR = narrow ? 26 : 34, padT = narrow ? 8 : 14, padB = narrow ? 26 : 30;
+    const padL = narrow ? 8 : 46, padR = narrow ? 8 : 34, padT = narrow ? 6 : 14, padB = narrow ? 22 : 30;
     const s = Math.min((w - padL - padR) / (maxX - minX), (h - padT - padB) / (maxY - minY));
     const cx = padL + (w - padL - padR) / 2 - ((minX + maxX) / 2) * s;
     const cy = padT + (h - padT - padB) / 2 - ((minY + maxY) / 2) * s;
@@ -133,8 +133,12 @@ const surface = {
     const zHi = flat[Math.floor(flat.length * 0.95)];
     const zn = v => clamp((v - zLo) / Math.max(zHi - zLo, 1e-6), 0, 1);
 
-    const world = (x, y, z) => [(x - 0.5) * 2.0, (y - 0.5) * 1.55, (z - 0.5) * 0.72];
-    const proj = this.makeProjector(view, w, h);
+    // a narrow canvas needs a taller box, or the surface fits to the width and
+    // leaves most of the panel empty
+    const wide = w >= 520;
+    const ext = { x: wide ? 1.0 : 0.88, y: (wide ? 1.55 : 1.8) / 2, z: (wide ? 0.72 : 1.1) / 2 };
+    const world = (x, y, z) => [(x - 0.5) * ext.x * 2, (y - 0.5) * ext.y * 2, (z - 0.5) * ext.z * 2];
+    const proj = this.makeProjector(view, w, h, ext);
     const P = (x, y, z) => { const v = world(x, y, z); return proj(v[0], v[1], v[2]); };
 
     // floor
@@ -209,8 +213,8 @@ const surface = {
     }
 
     // labels
-    ctx.font = '10px ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(140,150,165,0.8)';
+    ctx.font = `${w < 520 ? 11 : 10}px ui-monospace, monospace`;
+    ctx.fillStyle = 'rgba(140,150,165,0.85)';
     ctx.textAlign = 'center';
     const zTicks = w < 520 ? [-1.5, 0, 1.5] : [-1.5, -1, -0.5, 0, 0.5, 1, 1.5];
     for (const z of zTicks) {
@@ -218,7 +222,8 @@ const surface = {
       ctx.fillText(`${z > 0 ? '+' : ''}${z}`, p.x, p.y + 13);
     }
     ctx.textAlign = 'left';
-    for (let j = 0; j <= 3; j++) {
+    const tStep = w < 520 ? 3 : 1;
+    for (let j = 0; j <= 3; j += tStep) {
       const y = j / 3;
       const T = this.data.T0 * Math.pow(this.data.T1 / this.data.T0, y);
       const p = P(1.03, y, floorZ);
@@ -521,10 +526,12 @@ function selectExpiry(expiry) {
 function renderSurfaceFoot() {
   const d = state.assets[state.asset];
   if (!d) return;
-  $('surface-foot').textContent =
-    `${d.slices.length} expiries · ${d.quoteCount} out-of-the-money quotes · ` +
-    `x axis is standardised moneyness, k / (sigma sqrt T) · ${d.source} ${fmtStamp(d.ts)} · ` +
-    `heights and colours are the fitted SVI slices`;
+  const short = window.innerWidth < 760;
+  $('surface-foot').textContent = short
+    ? `${d.slices.length} expiries · ${d.quoteCount} quotes · ${d.source} ${new Date(d.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} UTC`
+    : `${d.slices.length} expiries · ${d.quoteCount} out-of-the-money quotes · ` +
+      `x axis is standardised moneyness, k / (sigma sqrt T) · ${d.source} ${fmtStamp(d.ts)} · ` +
+      `heights and colours are the fitted SVI slices`;
 }
 
 // ---------- pricer ----------
@@ -584,8 +591,10 @@ function renderAll() {
   surface.data = buildSurface(d);
   surface.draw();
   if (!state.smileExpiry || !d.slices.some(s => s.expiry === state.smileExpiry)) {
-    const mid = d.slices[Math.floor(d.slices.length / 2)];
-    state.smileExpiry = mid ? mid.expiry : null;
+    const band = d.slices.filter(s => s.T * 365 >= 5 && s.T * 365 <= 90);
+    const pool = band.length ? band : d.slices;
+    const best = pool.reduce((a, b) => (b.pts.length > a.pts.length ? b : a));
+    state.smileExpiry = best ? best.expiry : null;
   }
   renderSmileChips();
   selectExpiry(state.smileExpiry);
@@ -716,7 +725,7 @@ function attachSurfaceInput() {
 }
 
 function resetView() {
-  state.view = { yaw: -0.55, pitch: 0.72, zoom: 1 };
+  state.view = { yaw: -0.55, pitch: window.innerWidth < 520 ? 0.82 : 0.72, zoom: 1 };
   state.sel = null;
   state.hover = null;
   $('surface-readout').hidden = true;
@@ -725,10 +734,12 @@ function resetView() {
 
 function boot() {
   // optional shareable view: #yaw=-0.6&pitch=0.5&zoom=1
+  if (window.innerWidth < 520) state.view.pitch = 0.82;
   const hp = new URLSearchParams(location.hash.slice(1));
   if (hp.has('yaw')) state.view.yaw = Number(hp.get('yaw'));
   if (hp.has('pitch')) state.view.pitch = Number(hp.get('pitch'));
   if (hp.has('zoom')) state.view.zoom = Number(hp.get('zoom'));
+  const startAsset = hp.get('asset') === 'ETH' ? 'ETH' : 'BTC';
   attachSurfaceInput();
   document.querySelectorAll('.seg-btn').forEach(b => b.addEventListener('click', () => setAsset(b.dataset.asset)));
   $('btn-reset').addEventListener('click', resetView);
@@ -761,7 +772,7 @@ function boot() {
   window.addEventListener('resize', redraw);
 
   window.volsurface = { state, surface };
-  setAsset('BTC');
+  setAsset(startAsset);
 }
 
 boot();
