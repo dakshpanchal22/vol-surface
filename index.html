@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vol Surface — BTC &amp; ETH options</title>
+<meta name="description" content="Live implied volatility surface for BTC and ETH options from Deribit: SVI calibration per expiry, arbitrage checks and a surface pricer.">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0d10'/%3E%3Cpath d='M4 24 L12 14 L20 18 L28 7' stroke='%235eead4' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Vol Surface</h1>
+    <p>Implied volatility across strikes and expiries · Deribit options</p>
+  </div>
+  <div class="top-right">
+    <div class="seg" role="tablist" aria-label="Underlying">
+      <button class="seg-btn is-on" data-asset="BTC" role="tab" aria-selected="true">BTC</button>
+      <button class="seg-btn" data-asset="ETH" role="tab" aria-selected="false">ETH</button>
+    </div>
+    <div class="tape">
+      <span class="tape-row"><span class="k">spot</span> <span class="v" id="spot">—</span></span>
+      <span class="tape-row"><span class="k">fwd 30d</span> <span class="v" id="fwd30">—</span></span>
+      <span class="tape-row"><span class="k">status</span> <span class="v" id="status"><i class="dot"></i><span id="status-text">connecting</span></span></span>
+    </div>
+  </div>
+</header>
+
+<section class="kpis" id="kpis">
+  <div class="kpi">
+    <div class="kpi-k">ATM 30d IV</div>
+    <div class="kpi-v" id="kpi-atm">—</div>
+    <div class="kpi-s" id="kpi-atm-s">interpolated across tenors</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-k">SVI fit error</div>
+    <div class="kpi-v" id="kpi-fit">—</div>
+    <div class="kpi-s" id="kpi-fit-s">median RMSE, vol points</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-k">Butterfly arbitrage</div>
+    <div class="kpi-v" id="kpi-bfly">—</div>
+    <div class="kpi-s" id="kpi-bfly-s">executable, all expiries</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-k">Calendar arbitrage</div>
+    <div class="kpi-v" id="kpi-cal">—</div>
+    <div class="kpi-s" id="kpi-cal-s">total variance vs tenor</div>
+  </div>
+</section>
+
+<p class="headline" id="headline">calibrating…</p>
+
+<main class="grid">
+  <section class="panel surface-panel">
+    <div class="panel-head">
+      <h2>Surface <span class="unit">σ vs strike and expiry</span></h2>
+      <div class="panel-tools">
+        <button class="chip" id="btn-reset" type="button">reset view</button>
+        <button class="chip" id="btn-wire" type="button" aria-pressed="true">mesh</button>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="surface-wrap">
+      <canvas id="surface" aria-label="Implied volatility surface"></canvas>
+      <div class="hint" id="surface-hint">drag to rotate · pinch or scroll to zoom · tap a point to read it</div>
+      <div class="readout" id="surface-readout" hidden></div>
+      <div class="loading" id="surface-loading">calibrating…</div>
+    </div>
+    <div class="panel-foot" id="surface-foot">—</div>
+  </section>
+
+  <section class="panel pricer">
+    <div class="panel-head"><h2>Pricer <span class="unit">off the fitted surface</span></h2></div>
+    <div class="pricer-body">
+      <div class="field">
+        <label for="p-expiry">expiry</label>
+        <select id="p-expiry"></select>
+      </div>
+      <div class="field">
+        <label for="p-strike">strike</label>
+        <input id="p-strike" type="number" inputmode="decimal" step="any">
+      </div>
+      <div class="field">
+        <label for="p-type">type</label>
+        <select id="p-type">
+          <option value="C">call</option>
+          <option value="P">put</option>
+        </select>
+      </div>
+      <div class="out">
+        <div class="out-row big"><span>IV</span><b id="p-iv">—</b></div>
+        <div class="out-row big"><span>price</span><b id="p-price">—</b></div>
+        <div class="out-row"><span>delta</span><b id="p-delta">—</b></div>
+        <div class="out-row"><span>gamma</span><b id="p-gamma">—</b></div>
+        <div class="out-row"><span>vega /pt</span><b id="p-vega">—</b></div>
+        <div class="out-row"><span>theta /day</span><b id="p-theta">—</b></div>
+      </div>
+      <div class="pricer-note" id="p-note">—</div>
+    </div>
+  </section>
+
+  <section class="panel smile-panel">
+    <div class="panel-head">
+      <h2>Smile <span class="unit" id="smile-title">—</span></h2>
+      <div class="panel-tools" id="smile-chips"></div>
+    </div>
+    <div class="canvas-wrap smile-wrap">
+      <canvas id="smile" aria-label="Smile and fit residuals"></canvas>
+    </div>
+    <div class="panel-foot" id="smile-foot">—</div>
+  </section>
+
+  <section class="panel arb-panel">
+    <div class="panel-head"><h2>Arbitrage <span class="unit">per expiry</span></h2></div>
+    <div class="table-wrap">
+      <table class="arb">
+        <thead>
+          <tr><th>expiry</th><th class="n">days</th><th class="n">ATM</th><th class="n">RMSE</th><th class="n">g min</th><th>butterfly</th><th>calendar</th></tr>
+        </thead>
+        <tbody id="arb-body"></tbody>
+      </table>
+    </div>
+    <div class="panel-foot" id="arb-foot">—</div>
+  </section>
+
+  <section class="panel term-panel">
+    <div class="panel-head"><h2>Term structure <span class="unit">ATM implied vol</span></h2></div>
+    <div class="canvas-wrap term-wrap">
+      <canvas id="term" aria-label="ATM implied volatility by tenor"></canvas>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p><b>Method.</b> Out-of-the-money quotes only, USD prices from the index, forward from put-call parity, implied vol by inverting Black-76 with r = 0. Each expiry is fitted with raw SVI in total variance. Butterfly uses Gatheral's g(k) ≥ 0 on the quoted strike range; calendar compares fitted total variance across tenors. Fitted slices are reported exactly as they come out of the optimiser.</p>
+  <p><b>Data.</b> Deribit public API, no key. <span id="foot-stamp">—</span> Research tool, not investment advice.</p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

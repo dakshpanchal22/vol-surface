@@ -1,0 +1,11 @@
+{
+  "name": "vol-surface",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live implied volatility surface for BTC and ETH options: SVI calibration, arbitrage checks, pricer.",
+  "scripts": {
+    "snapshot": "node build-snapshot.mjs"
+  },
+  "license": "MIT"
+}
